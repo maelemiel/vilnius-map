@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carte — Logements Vilnius (avec trajets)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,sans-serif; background:#f5f5f5; }
+
+  #toggle-bar {
+    position:fixed; top:10px; left:50%; transform:translateX(-50%);
+    z-index:1000; background:white; border-radius:10px;
+    box-shadow:0 2px 12px rgba(0,0,0,.2); display:flex; overflow:hidden;
+  }
+  #toggle-bar button {
+    padding:10px 22px; border:none; background:transparent;
+    font-size:14px; font-weight:600; cursor:pointer; transition:.2s; color:#666;
+  }
+  #toggle-bar button:hover { background:#f0f0f0; }
+  #toggle-bar button.active { background:#1d4ed8; color:white; }
+
+  #map { width:100vw; height:100vh; }
+
+  .legend {
+    background:white; padding:12px 16px; border-radius:8px;
+    box-shadow:0 2px 8px rgba(0,0,0,.15); font-size:13px; line-height:1.6;
+    max-height:80vh; overflow-y:auto;
+  }
+  .legend h3 { margin:0 0 8px; font-size:14px; }
+  .legend-item { display:flex; align-items:center; gap:8px; margin:3px 0; }
+  .legend-dot { width:12px; height:12px; border-radius:50%; display:inline-block; flex-shrink:0; }
+  .popup-table td { padding:2px 6px; font-size:13px; }
+  .popup-table td:first-child { font-weight:600; color:#555; white-space:nowrap; }
+  .popup-name { font-weight:700; font-size:15px; margin-bottom:4px; }
+  .popup-price { color:#16a34a; font-weight:700; }
+  .popup-time { color:#2563eb; }
+  .amenities { margin-top:4px; font-size:12px; color:#555; }
+
+  #table-view { display:none; padding:80px 20px 20px; max-width:1500px; margin:0 auto; }
+  #table-view.visible { display:block; }
+  #map.hidden { display:none; }
+
+  .table-wrap { background:white; border-radius:12px; overflow:auto; box-shadow:0 2px 12px rgba(0,0,0,.08); }
+  .table-wrap table { width:100%; border-collapse:collapse; font-size:12px; min-width:900px; }
+  .table-wrap th {
+    background:#f8fafc; color:#1e293b; font-weight:600; padding:10px 8px;
+    text-align:left; border-bottom:2px solid #e2e8f0; cursor:pointer;
+    white-space:nowrap; position:sticky; top:0; z-index:1; user-select:none;
+  }
+  .table-wrap th:hover { background:#eef2ff; }
+  .table-wrap th .sort-arrow { margin-left:3px; opacity:.4; }
+  .table-wrap th.sort-asc .sort-arrow::after { content:' ▲'; opacity:1; }
+  .table-wrap th.sort-desc .sort-arrow::after { content:' ▼'; opacity:1; }
+  .table-wrap td { padding:8px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+  .table-wrap tr:hover td { background:#f8fafc; }
+  .table-wrap tr.highlight td { background:#fef9c3; }
+
+  .tag { display:inline-block; font-size:10px; font-weight:600; padding:2px 7px; border-radius:4px; margin:1px; }
+  .tag-dorm { background:#fef3c7; color:#92400e; }
+  .tag-coliving { background:#dcfce7; color:#166534; }
+  .tag-studio { background:#e0e7ff; color:#3730a3; }
+  .tag-campus { background:#fce7f3; color:#9d174d; }
+
+  .amenity-tag { display:inline-block; font-size:10px; padding:1px 5px; margin:1px; background:#f1f5f9; border-radius:3px; color:#475569; }
+  .price-cell { font-weight:700; font-size:13px; }
+  .price-cell .price-note { font-weight:400; font-size:10px; color:#94a3b8; }
+  .site-link { color:#1d4ed8; text-decoration:none; font-size:11px; }
+  .site-link:hover { text-decoration:underline; }
+  .travel-time { font-weight:600; font-size:12px; }
+  .travel-walk { color:#9333ea; } .travel-bike { color:#16a34a; } .travel-car { color:#2563eb; } .travel-bus { color:#ea580c; }
+
+  .table-footer { display:flex; justify-content:space-between; align-items:center; padding:8px 16px; background:#f8fafc; font-size:12px; color:#64748b; }
+  .table-footer .count { font-weight:600; color:#1e293b; }
+
+  @media (max-width:768px) {
+    #toggle-bar button { padding:8px 14px; font-size:12px; }
+    .table-wrap { font-size:11px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="toggle-bar">
+  <button id="btn-map" class="active" onclick="showView('map')">🗺️ Carte</button>
+  <button id="btn-table" onclick="showView('table')">📊 Tableau</button>
+</div>
+
+<div id="map"></div>
+
+<div id="table-view">
+  <div class="table-wrap">
+    <table id="data-table">
+      <thead>
+        <tr>
+          <th onclick="sortTable(0)"># <span class="sort-arrow"></span></th>
+          <th onclick="sortTable(1)">Logement <span class="sort-arrow"></span></th>
+          <th onclick="sortTable(2)">Type <span class="sort-arrow"></span></th>
+          <th onclick="sortTable(3)">Prix/mois <span class="sort-arrow"></span></th>
+          <th onclick="sortTable(4)">Trajet → Campus <span class="sort-arrow"></span></th>
+          <th>Amenités</th>
+          <th>Site</th>
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+    <div class="table-footer">
+      <span><span class="count" id="row-count"></span> options</span>
+      <span>Clique un en-tête pour trier</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const D = [
+{id:0,n:'🏫 VGTU Campus',a:'Saulėtekio al. 11',t:'campus',tl:'Campus',p:'—',pn:'',w:'—',b:'—',c:'—',u:'—',s:'https://vilniustech.lt',am:[],lat:54.7223892,lng:25.3358628,co:'#dc2626',hl:0},
+{id:1,n:'🛏️ VGTU Dorm #1',a:'Saulėtekio al. 25',t:'dorm',tl:'Dortoir VGTU',p:'150-280€',pn:'Triple→Single, rénové',w:'3min (0.8km)',b:'3min',c:'1min',u:'7min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage 2×/sem','24/7'],lat:54.7215,lng:25.3385,co:'#f97316',hl:0},
+{id:2,n:'🛏️ VGTU Dorm #2',a:'V. Grybo g. 39',t:'dorm',tl:'Dortoir VGTU',p:'100-160€',pn:'Double, std→rénové',w:'16min (1.4km)',b:'5min',c:'2min',u:'9min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage','24/7'],lat:54.718,lng:25.327,co:'#f97316',hl:0},
+{id:3,n:'🛏️ VGTU Dorm #3',a:'Saulėtekio al. 16-100',t:'dorm',tl:'Dortoir VGTU',p:'115-160€',pn:'Triple/Double, rénové',w:'2min (0.2km)',b:'1min',c:'1min',u:'5min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage','24/7'],lat:54.7218,lng:25.3335,co:'#f97316',hl:0},
+{id:4,n:'🛏️ VGTU Dorm #4',a:'Saulėtekio al. 18-100',t:'dorm',tl:'Dortoir VGTU',p:'100-160€',pn:'Triple/Double, std→rénové',w:'1min (0.1km)',b:'1min',c:'1min',u:'5min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage','24/7'],lat:54.722,lng:25.3345,co:'#f97316',hl:0},
+{id:5,n:'🛏️ VGTU Dorm #5',a:'Saulėtekio al. 19-1',t:'dorm',tl:'Dortoir VGTU',p:'85-200€',pn:'Triple→Single, standard',w:'3min (0.3km)',b:'1min',c:'1min',u:'5min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage','24/7'],lat:54.7222,lng:25.336,co:'#f97316',hl:1},
+{id:6,n:'🛏️ VGTU Dorm #6 (Exchange)',a:'Saulėtekio al. 39A',t:'dorm',tl:'Dortoir VGTU',p:'240-280€',pn:'Double, std→rénové',w:'12min (1.0km)',b:'4min',c:'2min',u:'8min',s:'https://vilniustech.lt/en/community/dormitories',am:['Cuisine','Douche','Linge fourni','Ménage','24/7','Dédié exchange'],lat:54.724,lng:25.339,co:'#f97316',hl:1},
+{id:7,n:'🛏️ VMU Dorm No.6',a:'A. Vivulskio g. 36',t:'dorm',tl:'Autre dortoir',p:'~180-240€',pn:'6-8€/jour',w:'111min (9.3km)',b:'37min',c:'18min',u:'32min',s:'https://vilniustech.lt/wp-content/uploads/2026/01/accommodation-alternatives-incoming-1.pdf',am:['Cuisine commune'],lat:54.6777341,lng:25.2603309,co:'#f59e0b',hl:0},
+{id:8,n:'🛏️ EHU Dormitory',a:'Sausio 13-osios g. 2',t:'dorm',tl:'Autre dortoir',p:'220€/pers',pn:'Triple',w:'133min (11.1km)',b:'44min',c:'22min',u:'38min',s:'https://ehu.lt',am:['Cuisine commune'],lat:54.6923607,lng:25.2208639,co:'#f59e0b',hl:0},
+{id:9,n:'🔑 UniHouse',a:'Nemenčinės pl. 13a',t:'coliving',tl:'Co-living',p:'600-840€',pn:'Bills inkl.',w:'29min (2.5km)',b:'9min',c:'4min',u:'12min',s:'https://unihouse.lt',am:['Studio privé','Bills inkl.','Parking','Lounge','Café','🐶'],lat:54.7290487,lng:25.3301692,co:'#16a34a',hl:0},
+{id:10,n:'🏠 Solo Society',a:'Šv. Stepono g. 33',t:'coliving',tl:'Co-living',p:'540-660€',pn:'540€ lettre VGTU',w:'111min (9.3km)',b:'37min',c:'18min',u:'32min',s:'https://solosociety.lt/city-house-vilnius',am:['Gym','Coworking','Cinéma','Rooftop','Sécurité'],lat:54.670247,lng:25.2785221,co:'#16a34a',hl:0},
+{id:11,n:'🏠 SHED Co-living',a:'Santaros g. 3',t:'coliving',tl:'Co-living',p:'319-700€',pn:'Partagé dès 330€',w:'124min (10.4km)',b:'41min',c:'20min',u:'36min',s:'https://shedcoliving.com/vilnius',am:['Coworking','Gym','Cinéma','Jeux','Rooftop'],lat:54.7572437,lng:25.2748413,co:'#16a34a',hl:0},
+{id:12,n:'🏠 Liv_in New Town',a:'Balčikonio g. 19',t:'coliving',tl:'Co-living',p:'440-780€',pn:'6 types',w:'67min (5.7km)',b:'22min',c:'11min',u:'21min',s:'https://liv-in.lt/newtown/apartments',am:['Gym','Cinéma','Parking','Pizzeria'],lat:54.7208572,lng:25.2786214,co:'#16a34a',hl:0},
+{id:13,n:'🏠 Liv_in Ozas',a:'Près Ozo park',t:'coliving',tl:'Co-living',p:'480-780€',pn:'6 types',w:'118min (9.9km)',b:'39min',c:'19min',u:'34min',s:'https://liv-in.lt/ozas/apartments',am:['Gym','Cinéma','Parking','Supérette'],lat:54.6720869,lng:25.267307,co:'#16a34a',hl:0},
+{id:14,n:'⭐ Youston Slucko',a:'Slucko g. 8',t:'coliving',tl:'Co-living',p:'~698-779€',pn:'+99€ charges',w:'73min (6.1km)',b:'24min',c:'12min',u:'23min',s:'https://youstonliving.com/lithuania/co-living/slucko',am:['Studio','Gym','Sauna','Cinéma','Rooftop','🐶'],lat:54.695483,lng:25.2848448,co:'#16a34a',hl:1},
+{id:15,n:'🏠 Youston S14',a:'Smolensko g. 14',t:'coliving',tl:'Co-living',p:'~450-900€',pn:'+charges',w:'136min (11.4km)',b:'45min',c:'22min',u:'39min',s:'https://youstonliving.com/lithuania/co-living/smolensko',am:['Gym','Sauna','Cinéma','Rooftop','🐶'],lat:54.6743685,lng:25.2584969,co:'#16a34a',hl:0},
+{id:16,n:'🏠 ATLAS Co-living',a:'B. Karvelio g. 14',t:'coliving',tl:'Co-living',p:'475-850€',pn:'Bills inkl.',w:'148min (12.3km)',b:'49min',c:'24min',u:'42min',s:'https://atlasliving.lt',am:['Gym int/ext','Yoga','Cinéma','Jeux','Sécurité 24/7','🐶'],lat:54.650547,lng:25.2686214,co:'#16a34a',hl:0},
+{id:17,n:'🔑 WeLoft',a:'Viršuliškių g. 32',t:'studio',tl:'Appartement',p:'600-800€',pn:'Varie durée',w:'113min (9.5km)',b:'37min',c:'18min',u:'33min',s:'https://weloft.lt',am:['Lofts','Cinéma','Gym','Cuisine commune','Pas de dépôt'],lat:54.7086345,lng:25.2240915,co:'#6366f1',hl:0},
+{id:18,n:'🔑 Youston Appart S10',a:'Smolensko g. 10',t:'studio',tl:'Appartement',p:'485-645€',pn:'Utilités extra',w:'137min (11.5km)',b:'45min',c:'22min',u:'39min',s:'https://youstonliving.com/lithuania/apartments/smolensko',am:['13-71m²','Sauna','Cinéma','Gym','🐶'],lat:54.674,lng:25.258,co:'#6366f1',hl:0},
+];
+
+// ─── MAP ───
+const map = L.map('map').setView([54.705, 25.28], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OSM',maxZoom:18}).addTo(map);
+
+function ic(co){return L.divIcon({html:`<div style="background:${co};width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)"></div>`,iconSize:[22,22],iconAnchor:[11,11],popupAnchor:[0,-14],className:''})}
+
+const modes = {'w':'🚶','b':'🚲','c':'🚗','u':'🚌'};
+D.forEach(h=>{
+  if(!h.lat) return;
+  const tr = ['w','b','c','u'].map(k=>`<tr><td>${modes[k]}</td><td class="popup-time">${h[k]}</td></tr>`).join('');
+  const am = h.am.map(a=>'✅ '+a).join(' · ');
+  const popup = `<div class="popup-name">${h.n}</div>
+    <table class="popup-table"><tr><td>💰 Prix</td><td class="popup-price">${h.p}</td></tr>
+    ${tr}<tr><td>📍</td><td>${h.a}</td></tr>
+    ${h.s!=='—'?`<tr><td>🔗</td><td><a href="${h.s}" target="_blank">Site ↗</a></td></tr>`:''}</table>
+    <div class="amenities">${am}</div>`;
+  L.marker([h.lat,h.lng],{icon:ic(h.co)}).addTo(map).bindPopup(popup);
+});
+
+L.control({position:'bottomleft'}).onAdd=function(){
+  const d=L.DomUtil.create('div','legend');
+  d.innerHTML=`<h3>🏠 Logements Vilnius</h3>
+    <div class="legend-item"><span class="legend-dot" style="background:#f97316"></span> Dortoirs VGTU <b>85-280€</b></div>
+    <div class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span> Autres dortoirs <b>~180-240€</b></div>
+    <div class="legend-item"><span class="legend-dot" style="background:#16a34a"></span> Co-living <b>319-900€</b></div>
+    <div class="legend-item"><span class="legend-dot" style="background:#6366f1"></span> Appartements <b>485-800€</b></div>
+    <hr style="margin:6px 0"><div style="font-size:12px;color:#666;line-height:1.5">
+    🥇 Dortoirs VGTU dès 85€ (campus)<br>🥇 UniHouse 600€ (10min)<br>🥇 Liv_in New Town dès 440€<br>⭐ Youston Slucko ~698€</div>`;
+  return d;
+}.addTo(map);
+
+// ─── TABLE ───
+function rt(data){
+  const tb=document.getElementById('table-body');
+  tb.innerHTML=data.map((h,i)=>{
+    const tg={dorm:'tag-dorm',coliving:'tag-coliving',studio:'tag-studio',campus:'tag-campus'};
+    const at=h.am.map(a=>`<span class="amenity-tag">${a}</span>`).join('');
+    const sl=h.s!=='—'?`<a class="site-link" href="${h.s}" target="_blank">↗</a>`:'—';
+    const tr=['w','b','c','u'].map(k=>`<span class="travel-time travel-${k==='w'?'walk':k==='b'?'bike':k==='c'?'car':'bus'}">${modes[k]} ${h[k]}</span>`).join(' · ');
+    return `<tr class="${h.hl?'highlight':''}">
+      <td>${i+1}</td>
+      <td><b>${h.n}</b><br><span style="font-size:10px;color:#94a3b8">${h.a}</span></td>
+      <td><span class="tag ${tg[h.t]||''}">${h.tl}</span></td>
+      <td><span class="price-cell">${h.p}</span><br><span class="price-note">${h.pn}</span></td>
+      <td>${tr}</td>
+      <td>${at}</td>
+      <td>${sl}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('row-count').textContent=data.length;
+}
+
+let sc=-1,sd=1;
+function sortTable(col){
+  const ths=document.querySelectorAll('#data-table th');
+  ths.forEach(th=>th.classList.remove('sort-asc','sort-desc'));
+  if(sc===col) sd*=-1;else{sc=col;sd=1;}
+  ths[col].classList.add(sd===1?'sort-asc':'sort-desc');
+  const keys=['id','n','tl','p','w'];
+  const s=[...D].sort((a,b)=>{
+    const va=(a[keys[col]]||'').toString(), vb=(b[keys[col]]||'').toString();
+    const na=parseFloat(va.replace(/[^0-9.]/g,'')), nb=parseFloat(vb.replace(/[^0-9.]/g,''));
+    if(!isNaN(na)&&!isNaN(nb)) return sd*(na-nb);
+    return sd*va.localeCompare(vb);
+  });
+  rt(s);
+}
+
+// ─── SWITCH ───
+function showView(v){
+  document.getElementById('btn-map').classList.toggle('active',v==='map');
+  document.getElementById('btn-table').classList.toggle('active',v==='table');
+  document.getElementById('map').classList.toggle('hidden',v!=='map');
+  document.getElementById('table-view').classList.toggle('visible',v==='table');
+  if(v==='table'&&!document.getElementById('table-body').children.length) rt(D);
+  if(v==='map') setTimeout(()=>map.invalidateSize(),100);
+}
+rt(D);
+</script>
+</body>
+</html>
